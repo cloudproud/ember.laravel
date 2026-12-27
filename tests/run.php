@@ -171,7 +171,7 @@ check($failed['GET /fail']->getStatus()->getCode() === 2, 'Server failure not re
 // Every HTTP case of the operation standard, judged by its own checker (needs Python 3).
 $app->make(HttpKernel::class)->pushMiddleware(AnswersAbout::class);
 $results = [];
-foreach (json_decode(file_get_contents(__DIR__ . '/vectors/operations.json'), true)['cases'] as $case) {
+foreach (json_decode(file_get_contents(__DIR__ . '/../data/runtime/proto/vectors/operations.json'), true)['cases'] as $case) {
     $app['router']->setRoutes(new RouteCollection());
     // PHP learns that a client left only from output, so an aborted request ends as any other.
     $status = $case['response'] ?? $case['status'];
@@ -188,7 +188,7 @@ foreach (json_decode(file_get_contents(__DIR__ . '/vectors/operations.json'), tr
     $results[$case['name']] = json_decode($event->serializeToJsonString(), true);
 }
 file_put_contents($tmp . '/operations.json', json_encode($results, JSON_THROW_ON_ERROR));
-$checker = new Process(['python3', __DIR__ . '/conformance/operations.py', 'cases', $tmp . '/operations.json']);
+$checker = new Process(['python3', __DIR__ . '/../data/runtime/proto/conformance/operations.py', 'cases', $tmp . '/operations.json']);
 check($checker->run() === 0, $checker->getOutput() . $checker->getErrorOutput());
 echo $checker->getOutput();
 
