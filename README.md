@@ -11,7 +11,7 @@ from the root project. You need Git and Composer, but no GitHub account or SSH k
 ```sh
 composer config repositories.ember git https://github.com/cloudproud/ember.php.git
 composer config repositories.ember.laravel git https://github.com/cloudproud/ember.laravel.git
-composer require cloudproud/ember.laravel:0.6.0
+composer require cloudproud/ember.laravel:0.7.0
 ```
 
 Composer installs the [Ember PHP SDK](https://github.com/cloudproud/ember.php) as a dependency.
@@ -92,7 +92,7 @@ as keyed hashes only you can recompute. The [PHP SDK](https://github.com/cloudpr
 describes the rules and the hashes in full.
 
 They apply to `EMBER_DRIVER=php`, where `ember:drain` needs them in its environment and access to the key file,
-and to `EMBER_DRIVER=native`, which needs the native library of SDK 0.9.0 or later. With `EMBER_DRIVER=ini` they
+and to `EMBER_DRIVER=native`, which needs the native library of SDK 0.10.0 or later. With `EMBER_DRIVER=ini` they
 replace the ini settings `ember.redact` and `ember.identity_key_file`. The host agent and `ember.so` ignore
 them: set the rules in the agent. `ember:status` shows which settings are present and warns when they are ignored.
 Invalid settings stop delivery, not your application: `ember:drain` reports the `reason` `redaction`.
@@ -111,10 +111,22 @@ Invalid settings stop delivery, not your application: `ember:drain` reports the 
 ## What gets captured
 
 The HTTP operation uses the wire method and declared route, e.g. `POST /orders/{order}/refund`. Optional parameters
-use `{name}` and other characters outside `A-Za-z0-9_./{}:*$[]-` become `_`. The requested path remains a field. Router misses with a 404 or 405 are not learned; a matched
+use `{name}` and other characters outside `A-Za-z0-9_./{}:*$[]-` become `_`. The requested path remains a field. Router misses with a 404 or 405 are not learned and go by the path the client asked for, so a scan shows as the paths it
+tries. A 404 from `Route::fallback()` is such a miss too. Any other matched
 route returning 404 is ordinary traffic. This follows Ember's operation standard 1.0 with full capture. Invalid templates and requests outside routing retain PHP script mapping.
 Set `EMBER_PRINCIPAL=true` to record the last authenticated identifier from Laravel's login/authentication events,
 or the user a token or custom guard already resolved; this never overrides the operator's actor strategy. No guard is resolved on behalf of Ember.
+
+Each request also says what the client's software shows of itself, so Ember finds a scanner that changes its address:
+its user agent, the order of its header names where the web server tells it, and pairs of your own, such as
+`ember_set_fingerprint('app.version', '1.2')`. If a proxy in front of Laravel passes the JA4 digest of the client's TLS
+handshake, name the header in `EMBER_JA4_HEADER` and the proxy in `EMBER_TRUSTED_PROXIES`; with `EMBER_DRIVER=ini`, set
+`ember.ja4_header` and `ember.trusted_proxies`. The rules `fingerprint` and `header.user-agent` in `EMBER_REDACT` send none
+of it. The [PHP SDK](https://github.com/cloudproud/ember.php#client-fingerprint) describes the pairs. Octane does not tell
+the order of headers, so it is left out there. An event also holds how long the request took.
+
+**When you update from a version before 0.7.0**, router misses appear under their path instead of `/index.php`. Update
+the web processes and the environment that runs `ember:drain` together: an older `ember:drain` drops the new requests.
 
 By default a matched route produces a server span with route-action, query, queue-publish and Laravel HTTP client
 spans, including failed ones and those of a streamed response or work after the response. Query spans carry the

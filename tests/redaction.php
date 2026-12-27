@@ -31,7 +31,7 @@ file_put_contents($identity, $key);
 putenv('EMBER_WORKER_KEY_FILE=' . $edge->keyFile);
 foreach (['EMBER_ENABLED' => 'true', 'EMBER_DRIVER' => 'php', 'EMBER_QUEUE_PATH' => $queue, 'EMBER_NODE' => 'shop',
     'EMBER_PRINCIPAL' => 'true', 'EMBER_REDACT' => 'query.*, !query.limit, body.payment.value, span.server.address',
-    'EMBER_IDENTITY_KEY_FILE' => $identity, 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => ':memory:',
+    'EMBER_IDENTITY_KEY_FILE' => $identity, 'EMBER_TRUSTED_PROXIES' => '127.0.0.1', 'EMBER_JA4_HEADER' => 'Client-JA4', 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => ':memory:',
     'APP_KEY' => 'base64:' . base64_encode(random_bytes(32)), 'LOG_CHANNEL' => 'stderr', 'CACHE_STORE' => 'array'] as $name => $value) {
     $_ENV[$name] = $value;
 }
@@ -43,6 +43,7 @@ check($kernel->call('ember:install') === 0, 'The queue was not prepared');
 
 Route::post('orders/{order}', static function () {
     event(new Authenticated('web', new GenericUser(['id' => 42])));
+    ember_set_fingerprint('app.version', '1.2');
     DB::select('SELECT ? AS note', ['hunter-binding']);
     Http::fake(['*' => Http::response('hunter-response')]);
     Http::withToken('hunter-bearer')->post('https://user:hunter-url@pay.test/hunter-path?key=hunter-query', ['pin' => 'hunter-body']);
@@ -54,7 +55,7 @@ $body = ['user' => ['email' => 'ann@shop.test', 'password' => 'hunter-password',
 $request = Request::create('/orders/7?q=hunter-search&limit=25', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json',
     'HTTP_AUTHORIZATION' => 'Bearer hunter-authorization', 'HTTP_COOKIE' => 'laravel_session=hunter-cookie',
     'HTTP_X_XSRF_TOKEN' => 'hunter-xsrf', 'HTTP_X_API_KEY' => 'hunter-key', 'HTTP_X_TENANT' => 'north',
-    'HTTP_REFERER' => 'https://shop.test/verify?signature=hunter-referer&page=2'],
+    'HTTP_CLIENT_JA4' => 't13d1516h2_8daaf6152771_02713d6af862', 'HTTP_REFERER' => 'https://shop.test/verify?signature=hunter-referer&page=2'],
     json_encode($body, JSON_THROW_ON_ERROR));
 $gateway = new ApplicationGateway($app, clone $app);
 $response = $gateway->handle($request);
@@ -74,6 +75,9 @@ foreach ($evidence as $bytes) {
     if (str_contains($bytes, 'x-tenant')) {
         $event = new Event();
         $event->mergeFromString($bytes);
+        $sent = fields($bytes);
+        check(pairs($sent[21]) === [['app.version', '1.2'], ['tls.ja4', 't13d1516h2_8daaf6152771_02713d6af862']] && $sent[22][0] > 0,
+            'Fingerprint and duration');
         continue;
     }
     $resource = new ResourceSpans();
@@ -107,8 +111,11 @@ check($spans['POST /orders/{order}'] === ['http.request.method' => 'POST', 'http
     && $spans['http.client'] === ['http.request.method' => 'POST', 'url.scheme' => 'https', 'server.address' => '[redacted]']
     && $spans['Refund'] === ['ember.job' => 'Refund'], 'Spans: ' . json_encode($spans));
 // Laravel's password reset link holds its token in the path, which needs a rule. A signed URL's signature needs none.
-config(['ember.redact' => 'path.uri']);
-Route::get('reset-password/{token}', static fn() => 'form');
+config(['ember.redact' => 'path.uri, fingerprint']);
+Route::get('reset-password/{token}', static function () {
+    ember_set_fingerprint('app.version', 'hunter-version');
+    return 'form';
+});
 $request = Request::create('/reset-password/hunter-reset?expires=1700000000&signature=hunter-signature&color=blue');
 $gateway = new ApplicationGateway($app, clone $app);
 $gateway->terminate($request, $gateway->handle($request));

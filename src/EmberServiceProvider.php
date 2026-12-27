@@ -47,7 +47,7 @@ final class EmberServiceProvider extends ServiceProvider
                 nativeLibrary: (string) $settings['native_library'],
                 phpQueue: $driver === 'php' ? (string) $settings['queue_path'] : '',
                 apiUrl: trim((string) $settings['api_url']), redact: trim((string) $settings['redact']),
-                identityKeyFile: trim((string) $settings['identity_key_file']),
+                identityKeyFile: trim((string) $settings['identity_key_file']), ja4Header: trim((string) $settings['ja4_header']),
             );
         });
     }
