@@ -158,7 +158,12 @@ check($event->getPrincipal() === '' && $first !== $second && !$event->getUnmatch
     && $pairs($event) === [['method', 'GET'], ['route', '/orders/{order}']], 'Matched 404 or cross-request state');
 foreach ([['/missing', 404], ['/orders/24', 405]] as [$uri, $status]) {
     [$event] = $send($uri, 'PUT', $status);
-    check($event->getUnmatched() && $pairs($event) === [['method', 'PUT'], ['route', '/index.php']], 'Unmatched route');
+    check($event->getUnmatched() && $pairs($event) === [['method', 'PUT'], ['route', $uri]], 'Unmatched route');
+}
+Route::fallback(static fn(Request $request) => response('', $request->is('app') ? 200 : 404));
+foreach (['/.env' => [404, '/.env'], '/app' => [200, '/{fallbackPlaceholder}']] as $uri => [$status, $route]) {
+    [$event] = $send($uri, 'GET', $status, true);
+    check($event->getUnmatched() === ($status === 404) && $pairs($event) === [['method', 'GET'], ['route', $route]], "Fallback route for $uri");
 }
 [, $failed] = $send('/fail', 'GET', 500);
 check($failed['GET /fail']->getStatus()->getCode() === 2, 'Server failure not recorded');

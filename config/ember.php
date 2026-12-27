@@ -18,6 +18,8 @@ return [
     'native_library' => env('EMBER_NATIVE_LIBRARY', '/opt/ember/libember_native.so'),
     'capture_limit' => env('EMBER_CAPTURE_LIMIT', 65536),
     'trusted_proxies' => env('EMBER_TRUSTED_PROXIES', ''),
+    // The header in which a trusted proxy passes the JA4 digest of the client's TLS handshake.
+    'ja4_header' => env('EMBER_JA4_HEADER', ''),
     'actor' => env('EMBER_ACTOR', ''),
     'principal' => env('EMBER_PRINCIPAL', false),
     'traces' => env('EMBER_TRACES', true),

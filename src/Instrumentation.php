@@ -35,6 +35,7 @@ final class Instrumentation
     private ?object $work = null;
     private bool $routing = false;
     private bool $matched = false;
+    private bool $fallback = false;
     private bool $identified = false;
     private bool $guarded = false;
     private int $started = 0;
@@ -223,6 +224,7 @@ final class Instrumentation
             return;
         }
         $this->matched = true;
+        $this->fallback = $event->route->isFallback;
         // Characters outside the http.route alphabet, as in /@{user}, are part of the declaration, not of the request.
         $route = preg_replace('~[^A-Za-z0-9_./{}:*$\[\]-]~', '_', str_replace('?}', '}', $event->route->uri()));
         $route = '/' . ltrim($route, '/');
@@ -246,7 +248,8 @@ final class Instrumentation
             return;
         }
         $this->response = $response;
-        if ($this->routing && !$this->matched) {
+        // A fallback route takes what no other route does, so its 404 is a miss too.
+        if (($this->routing && !$this->matched) || ($this->fallback && $response->getStatusCode() === 404)) {
             $this->client->setRoute('');
         }
         // Token and custom guards authenticate without an event. Read only a user the service already resolved.
@@ -287,7 +290,7 @@ final class Instrumentation
                 $this->client->finish();
             }
             $this->client = $this->trace = $this->request = $this->server = $this->response = $this->work = null;
-            $this->routing = $this->matched = $this->identified = false;
+            $this->routing = $this->matched = $this->fallback = $this->identified = false;
         }
     }
 }

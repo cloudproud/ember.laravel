@@ -19,6 +19,7 @@
     },
     "require": {
         "cloudproud/ember.laravel": "*@dev",
+        "cloudproud/ember.php": "dev-feat/client-fingerprint as 0.10.0",
         "laravel/octane": "^2.0",
         "phpseclib/phpseclib": "^3.0.49",
         "google/protobuf": "^5.0"
