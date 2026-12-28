@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ember\Laravel;
 
 use Ember\Span;
+use Ember\Sql;
 use Ember\Tracer;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
@@ -13,8 +14,7 @@ use Psr\Http\Message\RequestInterface;
 use WeakMap;
 
 /**
- * One invocation. Never retain SQL, bindings, HTTP bodies, URLs, job payloads or command arguments.
- * Of a database or HTTP server only the address, port and database name are recorded.
+ * One invocation. Retain SQL templates, never the source SQL, bindings, HTTP bodies, URLs or job arguments.
  */
 final class Trace
 {
@@ -24,7 +24,7 @@ final class Trace
     private WeakMap $pending;
     /** @var list<?Span> */
     private array $publishing = [];
-    /** @var array{array<string,string|int>,int}|null a statement that started and did not report success yet */
+    /** @var array{array<string,string>,array<string,string|int>,int}|null a statement still awaiting its outcome */
     private ?array $query = null;
 
     public function __construct(private Tracer $tracer, private Span $root)
@@ -48,16 +48,24 @@ final class Trace
     public function querying(string $sql, Connection $connection): void
     {
         $this->failQuery();
-        $this->query = [self::database($sql, $connection, null), Tracer::now()];
+        if ($this->remaining > 64) {
+            $this->query = [self::statement($sql, $connection->getDriverName()), self::database($connection, null), Tracer::now()];
+        }
     }
 
     public function query(QueryExecuted $event): void
     {
+        $pending = $this->query;
         $this->query = null;
+        if ($this->remaining <= 64) {
+            return;
+        }
         $end = Tracer::now();
         $start = $end - (int) (max(0, $event->time ?? 0) * 1_000_000);
+        // Only the completion event can tell us whether the connection used a read replica.
+        $attributes = $pending[0] ?? self::statement($event->sql, $event->connection->getDriverName());
         $this->child('db.query', Span::KIND_CLIENT,
-            self::database($event->sql, $event->connection, $event->readWriteType ?? null), $start)?->end($end);
+            $attributes + self::database($event->connection, $event->readWriteType ?? null), $start)?->end($end);
     }
 
     public function sending(Request $request): void
@@ -138,15 +146,29 @@ final class Trace
     private function failQuery(): void
     {
         if ($this->query !== null) {
-            [$attributes, $start] = $this->query;
+            [$statement, $server, $start] = $this->query;
             $this->query = null;
             // When it failed is unknown: claim no duration.
-            $this->child('db.query', Span::KIND_CLIENT, $attributes, $start)?->setStatus(Span::STATUS_ERROR)->end($start);
+            $this->child('db.query', Span::KIND_CLIENT, $statement + $server, $start)?->setStatus(Span::STATUS_ERROR)->end($start);
         }
     }
 
     /** @return array<string,string|int> */
-    private static function database(string $sql, Connection $connection, ?string $type): array
+    private static function statement(#[\SensitiveParameter] string $sql, string $driver): array
+    {
+        if ($driver === 'mysql' || $driver === 'mariadb') {
+            return Sql::attributes($sql, $driver);
+        }
+        // SQLite also accepts double-quoted strings. Don't interpret those as PostgreSQL identifiers.
+        if ($driver === 'pgsql' || ($driver === 'sqlite' && strlen($sql) <= 8192 && !strpbrk($sql, '"`['))) {
+            return Sql::attributes($sql, 'postgresql');
+        }
+        return preg_match('/^[\s(]*(SELECT|INSERT|UPDATE|DELETE|REPLACE|MERGE|CREATE|ALTER|DROP|WITH|TRUNCATE)\b/i',
+            substr($sql, 0, 64), $m) ? ['db.operation.name' => strtoupper($m[1])] : [];
+    }
+
+    /** @return array<string,string|int> */
+    private static function database(Connection $connection, ?string $type): array
     {
         $config = $connection->getConfig();
         $driver = $connection->getDriverName();
@@ -155,9 +177,6 @@ final class Trace
             'sqlsrv' => 'microsoft.sql_server',
             default => $driver,
         }];
-        if (preg_match('/^[\s(]*(SELECT|INSERT|UPDATE|DELETE|REPLACE|MERGE|CREATE|ALTER|DROP)\b/i', substr($sql, 0, 64), $m)) {
-            $attributes['db.operation.name'] = strtoupper($m[1]);
-        }
         if ($driver === 'sqlite') {
             return $attributes;
         }

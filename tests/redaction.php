@@ -107,7 +107,7 @@ $body['dsn'] = 'mysql://shop:[redacted]@db.test/shop';
 $body['settings'] = '{"client_secret":"[redacted]","color":"red"}';
 check(json_decode($event->getParts()[3]->getData(), true) === $body, 'Body: ' . $event->getParts()[3]->getData());
 check($spans['POST /orders/{order}'] === ['http.request.method' => 'POST', 'http.route' => '/orders/{order}']
-    && $spans['db.query'] === ['db.system.name' => 'sqlite', 'db.operation.name' => 'SELECT']
+    && $spans['db.query'] == ['db.system.name' => 'sqlite', 'db.operation.name' => 'SELECT', 'db.query.template' => 'SELECT ? AS note']
     && $spans['http.client'] === ['http.request.method' => 'POST', 'url.scheme' => 'https', 'server.address' => '[redacted]']
     && $spans['Refund'] === ['ember.job' => 'Refund'], 'Spans: ' . json_encode($spans));
 // Laravel's password reset link holds its token in the path, which needs a rule. A signed URL's signature needs none.

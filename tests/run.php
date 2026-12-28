@@ -115,7 +115,7 @@ check($command['artisan list']->getKind() === 1, 'Artisan command span');
 
 Route::post('orders/{order}/refund/{method?}', static function () {
     event(new Authenticated('web', new GenericUser(['id' => 42])));
-    DB::select('SELECT ? AS sensitive', ['sensitive']);
+    DB::select("SELECT ? AS note, 'sensitive' AS label /* sensitive */", ['sensitive']);
     Http::fake(['*' => Http::response('sensitive', 502)]);
     Http::get('https://example.test/sensitive');
     return response('ok', 201);
@@ -149,7 +149,8 @@ check($root->getKind() === 2 && attributes($root)['http.route'] === '/orders/{or
     && attributes($root)['http.request.method'] === 'POST', 'Missing trace projection attributes');
 $handler = $spans['Closure'];
 check($handler->getParentSpanId() === $root->getSpanId() && $spans['db.query']->getParentSpanId() === $handler->getSpanId()
-    && attributes($spans['db.query']) === ['db.system.name' => 'sqlite', 'db.operation.name' => 'SELECT'], 'Database role');
+    && attributes($spans['db.query']) == ['db.system.name' => 'sqlite', 'db.operation.name' => 'SELECT',
+        'db.query.template' => 'SELECT ? AS note, ? AS label'], 'Database role');
 check($spans['http.client']->getParentSpanId() === $handler->getSpanId()
     && attributes($spans['http.client']) === ['http.request.method' => 'GET', 'url.scheme' => 'https', 'server.address' => 'example.test']
     && $spans['http.client']->getStatus()->getCode() === 2, 'Outbound HTTP failure');

@@ -11,7 +11,7 @@ from the root project. You need Git and Composer, but no GitHub account or SSH k
 ```sh
 composer config repositories.ember git https://github.com/cloudproud/ember.php.git
 composer config repositories.ember.laravel git https://github.com/cloudproud/ember.laravel.git
-composer require cloudproud/ember.laravel:0.7.0
+composer require cloudproud/ember.laravel:0.8.0
 ```
 
 Composer installs the [Ember PHP SDK](https://github.com/cloudproud/ember.php) as a dependency.
@@ -130,7 +130,10 @@ the web processes and the environment that runs `ember:drain` together: an older
 
 By default a matched route produces a server span with route-action, query, queue-publish and Laravel HTTP client
 spans, including failed ones and those of a streamed response or work after the response. Query spans carry the
-driver, recognized verb, server address and database name, not SQL or bindings. A statement sent to a read replica
+driver, recognized verb, server address and database name. For PostgreSQL, MySQL, MariaDB and simple SQLite queries
+up to 8 KiB, look for `db.query.template` in an investigation. It keeps identifiers but replaces literals with `?`.
+Bindings never enter the span. Add `span.db.query.template` to your redaction rules to hide names too.
+Laravel's query event doesn't report row counts. A statement sent to a read replica
 or one of several hosts has no address. Outgoing requests carry method, scheme, host and port, not path, query or
 body. A request, job or command records at most 512 spans, 64 of them kept free of queries. Use
 `EMBER_TRACES=false` when another integration already produces spans. Supply the active Ember client to the PHP
