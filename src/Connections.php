@@ -13,8 +13,8 @@ use ReflectionFunction;
 use WeakMap;
 
 /**
- * The PDO connections behind Laravel's: the server each one reached, and the signal that the request, job or command in
- * progress uses it, so that the database sensor's statements join it.
+ * The PDO connections behind Laravel's: the server each one reached, the signal that the request, job or command in
+ * progress uses it, so that the database sensor's statements join it, and the watch on what their statements give and change.
  */
 final class Connections
 {
@@ -35,11 +35,16 @@ final class Connections
         $this->signaled = new WeakMap();
     }
 
-    /** Signals each connection as Laravel opens it. A reconnect brings new resolvers: call it for every ConnectionEstablished. */
+    /** Signals and watches each connection as Laravel opens it. A reconnect brings new resolvers: call it for every ConnectionEstablished. */
     public function watch(Connection $connection): void
     {
-        if (!in_array($connection->getDriverName(), self::DRIVERS, true)) {
+        if (!$this->config->access && !in_array($connection->getDriverName(), self::DRIVERS, true)) {
             return;
+        }
+        foreach ([$connection->getRawPdo(), $connection->getRawReadPdo(), self::direct($connection)] as $open) {
+            if ($open instanceof PDO) {
+                $this->observe($open);
+            }
         }
         if (($open = $connection->getRawPdo()) instanceof Closure) {
             $connection->setPdo($this->opening($open, $connection, true));
@@ -105,6 +110,7 @@ final class Connections
                 if ($pdo instanceof PDO) {
                     $this->servers[$pdo] = $server;
                     $this->opened($pdo, $driver, $server, $new);
+                    $this->observe($pdo);
                 }
             } catch (\Throwable) {
                 // The service gets its connection regardless.
@@ -113,9 +119,20 @@ final class Connections
         };
     }
 
+    /** What its statements give and change is of interest in every later request too. */
+    private function observe(PDO $pdo): void
+    {
+        if ($this->config->access) {
+            (Client::current() ?? new Client($this->config))->watch($pdo);
+        }
+    }
+
     /** No statement ran yet, so this is the time to ask a new connection's id, also for the jobs that use it later. */
     private function opened(PDO $pdo, string $driver, array $server, bool $new): void
     {
+        if (!in_array($driver, self::DRIVERS, true)) {
+            return;
+        }
         if ($this->usable()) {
             $this->signal($pdo, $driver, $server, $new);
         } elseif ($server !== [] && $this->client === null) {

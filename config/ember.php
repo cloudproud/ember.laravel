@@ -23,5 +23,7 @@ return [
     'actor' => env('EMBER_ACTOR', ''),
     // Who is signed in: the identifier, as the principal of the request.
     'principal' => env('EMBER_PRINCIPAL', true),
+    // Which records the database gives and changes for whoever is signed in. Values never leave the host. Needs `principal`.
+    'access' => env('EMBER_ACCESS', true),
     'traces' => env('EMBER_TRACES', true),
 ];

@@ -30,7 +30,8 @@ test: runtime
 	  $(PHP) -d zend.exception_ignore_args=1 tests/run.php "$$app" scheduler; \
 	  $(PHP) -d zend.exception_ignore_args=1 tests/redaction.php "$$app"; \
 	  $(PHP) -d zend.exception_ignore_args=1 tests/connections.php "$$app"; \
-	  $(PHP) -d zend.exception_ignore_args=1 tests/connections.php "$$app" no-traces
+	  $(PHP) -d zend.exception_ignore_args=1 tests/connections.php "$$app" no-traces; \
+	  for on in sqlite pgsql mariadb off; do $(PHP) -d zend.exception_ignore_args=1 tests/access.php "$$app" $$on; done
 
 # Laravel 13 needs PHP 8.3.
 test-all:

@@ -29,6 +29,7 @@ final class Status extends Command
         $this->line('SDK backend: ' . $backend);
         $this->line('Traces: ' . (config('ember.traces') ? 'on' : 'off'));
         $this->line('Principal: ' . (config('ember.principal') ? 'on' : 'off'));
+        $this->line('Access: ' . ($config->access && $backend !== 'extension' ? 'on' : 'off'));
 
         $redaction = array_keys(array_filter(['rules' => trim($config->redact), 'identity key' => trim($config->identityKeyFile)],
             static fn(string $setting): bool => $setting !== ''));

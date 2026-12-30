@@ -5,7 +5,7 @@
     "license": "proprietary",
     "require": {
         "php": "^8.2",
-        "cloudproud/ember.php": "^0.12",
+        "cloudproud/ember.php": "^0.13",
         "laravel/framework": "^12.0 || ^13.0"
     },
     "autoload": {

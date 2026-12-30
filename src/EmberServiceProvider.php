@@ -20,10 +20,15 @@ final class EmberServiceProvider extends ServiceProvider
             $settings = $app['config']['ember'];
             $driver = $settings['driver'];
             $enabled = $settings['enabled'] === true;
+            // Without a person nobody can say whose records they are.
+            $access = $settings['principal'] === true && $settings['access'] === true;
+            $tables = $access ? Tables::framework($app['config']) : [];
             if ($driver === 'ini') {
                 $config = Config::fromIni();
                 $config->enabled = $enabled && $config->enabled;
                 $config->service = (string) $settings['service'];
+                $config->access = $access && $config->access;
+                $config->frameworkTables = [...$config->frameworkTables, ...$tables];
                 foreach (['api_url' => 'apiUrl', 'redact' => 'redact', 'identity_key_file' => 'identityKeyFile'] as $key => $name) {
                     if (trim((string) $settings[$key]) !== '') {
                         $config->$name = trim((string) $settings[$key]);
@@ -48,6 +53,7 @@ final class EmberServiceProvider extends ServiceProvider
                 phpQueue: $driver === 'php' ? (string) $settings['queue_path'] : '',
                 apiUrl: trim((string) $settings['api_url']), redact: trim((string) $settings['redact']),
                 identityKeyFile: trim((string) $settings['identity_key_file']), ja4Header: trim((string) $settings['ja4_header']),
+                access: $access, frameworkTables: $tables,
             );
         });
     }
