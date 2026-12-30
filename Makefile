@@ -24,7 +24,7 @@ test: runtime
 	  jq --arg laravel '$(LARAVEL)' --arg sdk '$(abspath $(PHP_SDK_DIR))' \
 	    --arg version "$$(jq -r '.require["cloudproud/ember.php"] | ltrimstr("^")' composer.json).x-dev" '$(CONSUMER)' tests/composer.json > "$$app/composer.json"; \
 	  $(COMPOSER) -d "$$app" update --no-interaction --no-plugins --no-scripts --no-progress --quiet; \
-	  (cd "$(RUNTIME_DIR)/proto" && protoc -I . --php_out="$$app/proto" ember/v1/event.proto ember/v1/sensor.proto \
+	  (cd "$(RUNTIME_DIR)/proto" && protoc -I . --php_out="$$app/proto" ember/v1/*.proto \
 	    opentelemetry/proto/*/v1/*.proto opentelemetry/proto/collector/trace/v1/*.proto); \
 	  $(PHP) -d zend.exception_ignore_args=1 tests/run.php "$$app"; \
 	  $(PHP) -d zend.exception_ignore_args=1 tests/run.php "$$app" scheduler; \
