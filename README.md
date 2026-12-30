@@ -114,8 +114,10 @@ The HTTP operation uses the wire method and declared route, e.g. `POST /orders/{
 use `{name}` and other characters outside `A-Za-z0-9_./{}:*$[]-` become `_`. The requested path remains a field. Router misses with a 404 or 405 are not learned and go by the path the client asked for, so a scan shows as the paths it
 tries. A 404 from `Route::fallback()` is such a miss too. Any other matched
 route returning 404 is ordinary traffic. This follows Ember's operation standard 1.0 with full capture. Invalid templates and requests outside routing retain PHP script mapping.
-Set `EMBER_PRINCIPAL=true` to record the last authenticated identifier from Laravel's login/authentication events,
-or the user a token or custom guard already resolved; this never overrides the operator's actor strategy. No guard is resolved on behalf of Ember.
+Each request names its signed-in user: the last authenticated identifier from Laravel's login and authentication events,
+or the user a token or custom guard already resolved. This never overrides the operator's actor strategy, and no guard is
+resolved on behalf of Ember. Set `EMBER_PRINCIPAL=false` to leave it out. If you published `config/ember.php` before 0.10.0,
+it is off until you change the default of `principal` there.
 
 Each request also says what the client's software shows of itself, so Ember finds a scanner that changes its address:
 its user agent, the order of its header names where the web server tells it, and pairs of your own, such as
