@@ -163,12 +163,19 @@ sensor answers on.
 - **Not signaled**: a `host` list, because Laravel does not tell which one it reached, `DB::connection('name::read')`, and
   statements you run on `DB::getPdo()` in a later request before Laravel runs one of its own. A pooler such as PgBouncer has
   numbers of its own, so statements behind it do not join.
-- **With `EMBER_TRACES=false`** requests are still signaled. Jobs and commands are not: Ember then records nothing else of them.
+- **With `EMBER_TRACES=false`** requests are still signaled. Jobs and commands are not: Ember then records nothing else of
+  them, and shows their statements as the service's, without a job.
 
-**Several jobs on one connection.** Ember gives a statement to the last request or job that signaled its connection, up to
-6 seconds after the statement. So when a queue worker or Octane starts the next one within 6 seconds, statements can appear
-with that next one. What a worker asks its own database between two jobs can appear with the last job. In PHP-FPM, where each
-request connects anew, this does not happen. A statement more than 15 minutes after a job's first one may not join.
+**Several requests or jobs on one connection.** A queue worker, Octane and persistent connections use one connection again
+and again. Ember gives a statement to the last request or job that signaled the connection before the statement ran. When one
+ends, the SDK signals that its open connections belong to none, so what a worker asks between two jobs has no job. With
+persistent connections, what Laravel sets as it connects (`search_path`, `names`) runs before the request can signal, and
+has no request either.
+
+Keep the clocks of the service and the database in sync. When they differ, statements of requests or jobs that follow each
+other directly can appear with the wrong one. A statement more than 15 minutes after a job's first one may not join. This
+needs an Ember runtime later than v0.8.0 in the native library or host agent. With an older one, the statements of quick
+successive jobs appear with a later job.
 
 ## Development
 

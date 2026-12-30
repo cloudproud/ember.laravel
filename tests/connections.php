@@ -80,13 +80,18 @@ restore_exception_handler(); // Laravel's renders a failed check and exits 0.
 $app->make(HttpKernel::class)->pushMiddleware(ReadsEarly::class);
 
 /** The units since the last call: each its connections as `[id, server]`, in order, and the servers of its statements. */
-$units = static function () use ($socket): array {
-    $units = [];
+$idle = []; // connections that belonged to no request from then on, in order
+$units = static function () use ($socket, &$idle): array {
+    $units = $idle = [];
     while (($data = stream_socket_recvfrom($socket, Client::MAX_SUBMISSION)) !== false && $data !== '') {
         check(!str_contains($data, 'secret'), 'A password left the process');
         $message = new Submission();
         $message->mergeFromString(substr($data, 1));
         if ($signal = $message->getSignal()) {
+            if ($signal->getRequest() === '') {
+                $idle[] = (int) $signal->getConnection();
+                continue;
+            }
             $units[$signal->getRequest()] ??= ['signals' => [], 'servers' => []];
             if ($signal->getSignal() === 3) {
                 $units[$signal->getRequest()]['signals'][] = [(int) $signal->getConnection(), $signal->getServer()];
@@ -110,7 +115,7 @@ $units = static function () use ($socket): array {
     return array_values($units);
 };
 /** Serves one request that runs $work, and returns its unit. */
-$request = static function (callable $work) use ($app, $units): array {
+$request = static function (callable $work) use ($app, $units, &$idle): array {
     $units(); // what the service did in between
     Route::get('work', static function () use ($work): string {
         $work();
@@ -122,6 +127,8 @@ $request = static function (callable $work) use ($app, $units): array {
     check($response->getContent() === 'done', 'The request failed: ' . ($response->exception ?? $response->getContent()));
     $found = $units();
     check(count($found) === 1, count($found) . ' units for one request');
+    // Octane goes on: what it holds open is nobody's until the next request.
+    check($idle === array_column($found[0]['signals'], 0), 'Connections after the request: ' . json_encode([$idle, $found]));
     return $found[0];
 };
 
@@ -239,6 +246,8 @@ foreach (['EMBER_TEST_PGSQL' => 'pgsql', 'EMBER_TEST_MYSQL' => 'mariadb'] as $va
     $app->make(Kernel::class)->call('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
     [$id, $again] = RecordsItsConnection::$ids;
     $jobs = array_column($units(), 'signals');
+    // The worker opens it to look for a job, and holds it after each.
+    check($idle === ($traces ? [$id, $id, $id] : [$id]), "$driver: connections between jobs: " . json_encode($idle));
     check($id === $again && $jobs === ($traces ? [[[$id, $server]], [[$id, $server]]] : []), "$driver: jobs: " . json_encode($jobs));
     Schema::drop('ember_jobs');
 

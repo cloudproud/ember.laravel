@@ -118,20 +118,17 @@ final class Connections
     {
         if ($this->usable()) {
             $this->signal($pdo, $driver, $server, $new);
-        } elseif ($new && $server !== [] && $this->client === null && self::signals(new Client($this->config))) {
-            Client::pdoConnectionId($pdo);
+        } elseif ($server !== [] && $this->client === null) {
+            // Not started: no request uses it yet. A queue worker looks for its first job on it.
+            (new Client($this->config))->pdoConnection($pdo, self::address($server, $driver), $new);
         }
     }
 
     private function signal(PDO $pdo, string $driver, array $server, bool $ask): void
     {
-        $id = $server === [] ? null : Client::pdoConnectionId($pdo, $ask);
-        if ($id === null && $server !== [] && !$ask) {
-            return; // at a later statement
-        }
-        $this->signaled[$pdo] = true;
-        if ($id !== null) {
-            $this->client->databaseConnection($id, self::address($server, $driver));
+        // One without an id yet is signaled at a later statement.
+        if ($server === [] || $this->client->pdoConnection($pdo, self::address($server, $driver), $ask) || $ask) {
+            $this->signaled[$pdo] = true;
         }
     }
 
@@ -141,15 +138,10 @@ final class Connections
         $client = Client::current();
         if ($client !== $this->client) {
             $this->client = $client;
-            $this->usable = $client !== null && self::signals($client);
+            $this->usable = $client !== null && in_array($client->backend(), ['agent', 'native'], true);
             $this->signaled = new WeakMap();
         }
         return $this->usable;
-    }
-
-    private static function signals(Client $client): bool
-    {
-        return in_array($client->backend(), ['agent', 'native'], true);
     }
 
     /** Laravel 13 can have a third connection, past a PostgreSQL pooler. */
