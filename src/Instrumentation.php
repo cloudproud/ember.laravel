@@ -39,12 +39,14 @@ final class Instrumentation
     private bool $identified = false;
     private bool $guarded = false;
     private int $started = 0;
+    private Connections $connections;
     /** @var WeakMap<Connection,true> */
-    private WeakMap $connections;
+    private WeakMap $watched;
 
     public function __construct(private Config $config, private bool $traces, private bool $principal)
     {
-        $this->connections = new WeakMap();
+        $this->connections = new Connections($config);
+        $this->watched = new WeakMap();
     }
 
     public function listen(Dispatcher $events): void
@@ -87,6 +89,7 @@ final class Instrumentation
                 }
             });
         }
+        $on(ConnectionEstablished::class, fn($e) => $this->watch($e->connection));
         if (!$this->traces) {
             return;
         }
@@ -96,7 +99,6 @@ final class Instrumentation
                 $this->trace?->endHandler($e->response instanceof Response && $e->response->getStatusCode() >= 500);
             }
         });
-        $on(ConnectionEstablished::class, fn($e) => $this->watch($e->connection));
         $on(QueryExecuted::class, fn($e) => $this->trace?->query($e));
         $on(RequestSending::class, fn($e) => $this->trace?->sending($e->request));
         $on(ResponseReceived::class, fn($e) => $this->trace?->received($e->request, $e->response->failed()));
@@ -168,18 +170,27 @@ final class Instrumentation
         return $class;
     }
 
-    /** Observes statements as they start, so one that fails is not lost. */
+    /** Observes statements as they start: the first of a unit signals its connection, and one that fails is not lost. */
     public function watch(Connection $connection): void
     {
-        if (!$this->traces || isset($this->connections[$connection])) {
+        $this->connections->watch($connection);
+        if (isset($this->watched[$connection])) {
             return;
         }
-        $this->connections[$connection] = true;
+        $this->watched[$connection] = true;
         $connection->beforeExecuting(function ($sql, $bindings, $connection): void {
             try {
+                $this->connections->using($connection, $sql);
                 $this->trace?->querying($sql, $connection);
             } catch (\Throwable) {
                 // The statement runs regardless.
+            }
+        });
+        $connection->beforeStartingTransaction(function ($connection): void {
+            try {
+                $this->connections->using($connection, null);
+            } catch (\Throwable) {
+                // So does the transaction.
             }
         });
     }
@@ -238,7 +249,7 @@ final class Instrumentation
         $tracer = $this->client->tracer('ember.laravel');
         $root = $tracer->startSpan("$method $route", Span::KIND_SERVER,
             ['http.request.method' => $method, 'http.route' => $route], start: $this->started);
-        $this->trace = new Trace($tracer, $root);
+        $this->trace = new Trace($tracer, $root, $this->connections);
         $this->trace->route($event->route->getActionName());
     }
 
@@ -269,7 +280,7 @@ final class Instrumentation
             // The end of a long name is its most specific part.
             $job = substr(preg_replace('~[^A-Za-z0-9_./{}:*$\[\]-]~', '_', $job), -128);
             $tracer = $this->client->tracer('ember.laravel');
-            $this->trace = new Trace($tracer, $tracer->startSpan($name, $kind, ['ember.job' => $job]));
+            $this->trace = new Trace($tracer, $tracer->startSpan($name, $kind, ['ember.job' => $job]), $this->connections);
         }
     }
 
