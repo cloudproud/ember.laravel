@@ -28,7 +28,9 @@ test: runtime
 	    opentelemetry/proto/*/v1/*.proto opentelemetry/proto/collector/trace/v1/*.proto); \
 	  $(PHP) -d zend.exception_ignore_args=1 tests/run.php "$$app"; \
 	  $(PHP) -d zend.exception_ignore_args=1 tests/run.php "$$app" scheduler; \
-	  $(PHP) -d zend.exception_ignore_args=1 tests/redaction.php "$$app"
+	  $(PHP) -d zend.exception_ignore_args=1 tests/redaction.php "$$app"; \
+	  $(PHP) -d zend.exception_ignore_args=1 tests/connections.php "$$app"; \
+	  $(PHP) -d zend.exception_ignore_args=1 tests/connections.php "$$app" no-traces
 
 # Laravel 13 needs PHP 8.3.
 test-all:

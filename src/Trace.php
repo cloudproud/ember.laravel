@@ -27,7 +27,7 @@ final class Trace
     /** @var array{array<string,string>,array<string,string|int>,int}|null a statement still awaiting its outcome */
     private ?array $query = null;
 
-    public function __construct(private Tracer $tracer, private Span $root)
+    public function __construct(private Tracer $tracer, private Span $root, private Connections $connections)
     {
         $this->pending = new WeakMap();
     }
@@ -49,7 +49,7 @@ final class Trace
     {
         $this->failQuery();
         if ($this->remaining > 64) {
-            $this->query = [self::statement($sql, $connection->getDriverName()), self::database($connection, null), Tracer::now()];
+            $this->query = [self::statement($sql, $connection->getDriverName()), $this->database($connection, null), Tracer::now()];
         }
     }
 
@@ -62,10 +62,10 @@ final class Trace
         }
         $end = Tracer::now();
         $start = $end - (int) (max(0, $event->time ?? 0) * 1_000_000);
-        // Only the completion event can tell us whether the connection used a read replica.
+        // Only the completion event can tell us which of its connections Laravel used.
         $attributes = $pending[0] ?? self::statement($event->sql, $event->connection->getDriverName());
         $this->child('db.query', Span::KIND_CLIENT,
-            $attributes + self::database($event->connection, $event->readWriteType ?? null), $start)?->end($end);
+            $attributes + $this->database($event->connection, $event->readWriteType ?? null), $start)?->end($end);
     }
 
     public function sending(Request $request): void
@@ -168,7 +168,7 @@ final class Trace
     }
 
     /** @return array<string,string|int> */
-    private static function database(Connection $connection, ?string $type): array
+    private function database(Connection $connection, ?string $type): array
     {
         $config = $connection->getConfig();
         $driver = $connection->getDriverName();
@@ -184,27 +184,6 @@ final class Trace
         if ($database !== '') {
             $attributes['db.namespace'] = $database;
         }
-        // The configuration names the write server. Which replica or host of a list Laravel chose is not exposed.
-        $host = (array) ($config['host'] ?? []);
-        if (count($host) !== 1 || ($type !== 'write' && $connection->getRawReadPdo() !== null)) {
-            return $attributes;
-        }
-        $host = (string) reset($host);
-        $mysql = $driver === 'mysql' || $driver === 'mariadb';
-        $socket = $mysql ? (string) ($config['unix_socket'] ?? '') : '';
-        if ($mysql && $socket === '' && strcasecmp($host, 'localhost') === 0) {
-            // PDO never uses TCP for this name.
-            $socket = ini_get('pdo_mysql.default_socket') ?: '/tmp/mysql.sock';
-        }
-        if ($socket !== '') {
-            $attributes['server.address'] = $socket;
-        } elseif ($host !== '') {
-            $attributes['server.address'] = trim($host, '[]');
-            $port = (int) ($config['connect_via_port'] ?? $config['port'] ?? 0);
-            if ($port > 0) {
-                $attributes['server.port'] = $port;
-            }
-        }
-        return $attributes;
+        return $attributes + $this->connections->attributes($connection, $type);
     }
 }

@@ -133,8 +133,7 @@ spans, including failed ones and those of a streamed response or work after the 
 driver, recognized verb, server address and database name. For PostgreSQL, MySQL, MariaDB and simple SQLite queries
 up to 8 KiB, look for `db.query.template` in an investigation. It keeps identifiers but replaces literals with `?`.
 Bindings never enter the span. Add `span.db.query.template` to your redaction rules to hide names too.
-Laravel's query event doesn't report row counts. A statement sent to a read replica
-or one of several hosts has no address. Outgoing requests carry method, scheme, host and port, not path, query or
+Laravel's query event doesn't report row counts. A statement sent to one of several hosts has no address. Outgoing requests carry method, scheme, host and port, not path, query or
 body. A request, job or command records at most 512 spans, 64 of them kept free of queries. Use
 `EMBER_TRACES=false` when another integration already produces spans. Supply the active Ember client to the PHP
 SDK's OpenTelemetry exporter and flush before the scope ends.
@@ -149,6 +148,35 @@ listener, mailable, notification or broadcast goes by its own class; queued clos
 `Illuminate.Queue.CallQueuedClosure`. A job run synchronously in a request belongs to the request. Closures the
 scheduler calls in its own process are not recorded. Job payloads, exception messages and command arguments are not span attributes.
 
+## Database connections
+
+With Ember's sensor in PostgreSQL, MySQL or MariaDB, each statement joins the request, job or command that ran it. You do not
+have to do anything: when Laravel opens a connection, and at the first statement of each later request or job that uses it, the
+SDK tells Ember the number the server gave the connection. This covers separate read and write connections, reconnects,
+persistent connections, Octane and queue workers. It needs `EMBER_DRIVER=agent` or `native`, or `ini` with one of those; the
+PHP queue and `ember.so` do not signal PDO connections. The address in Laravel's configuration must be one your database
+sensor answers on.
+
+- **MariaDB and MySQL run one more statement per connection**, `SELECT CONNECTION_ID()`, right after Laravel connects. PHP
+  has no other way to learn the number. PostgreSQL needs none. A connection you opened yourself is asked before a statement
+  that Laravel runs, never before one that asks about the previous statement, such as `SELECT FOUND_ROWS()`.
+- **Not signaled**: a `host` list, because Laravel does not tell which one it reached, `DB::connection('name::read')`, and
+  statements you run on `DB::getPdo()` in a later request before Laravel runs one of its own. A pooler such as PgBouncer has
+  numbers of its own, so statements behind it do not join.
+- **With `EMBER_TRACES=false`** requests are still signaled. Jobs and commands are not: Ember then records nothing else of
+  them, and shows their statements as the service's, without a job.
+
+**Several requests or jobs on one connection.** A queue worker, Octane and persistent connections use one connection again
+and again. Ember gives a statement to the last request or job that signaled the connection before the statement ran. When one
+ends, the SDK signals that its open connections belong to none, so what a worker asks between two jobs has no job. With
+persistent connections, what Laravel sets as it connects (`search_path`, `names`) runs before the request can signal, and
+has no request either.
+
+Keep the clocks of the service and the database in sync. When they differ, statements of requests or jobs that follow each
+other directly can appear with the wrong one. A statement more than 15 minutes after a job's first one may not join. This
+needs an Ember runtime later than v0.8.0 in the native library or host agent. With an older one, the statements of quick
+successive jobs appear with a later job.
+
 ## Development
 
 Use GNU Make, Composer, Git, curl, jq, protoc, and PHP CLI and CGI of the same version with curl, mbstring, XML,
@@ -158,6 +186,13 @@ sodium and PDO SQLite:
 make lint test                             # the newest Laravel this PHP supports
 make test-all                              # Laravel 12 and, on PHP 8.3 or later, 13
 make test PHP_SDK_DIR=/path/to/ember.php   # with an unpublished PHP SDK
+```
+
+The database connections are tested against servers you name, and skipped without. They need PDO for PostgreSQL and MySQL:
+
+```sh
+export EMBER_TEST_PGSQL=pgsql://postgres:secret@localhost:5432/postgres
+export EMBER_TEST_MYSQL=mysql://root:secret@127.0.0.1:3306/test
 ```
 
 The tests install the package in a fresh application. They decode its spans with the
