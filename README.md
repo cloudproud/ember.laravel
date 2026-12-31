@@ -11,7 +11,7 @@ from the root project. You need Git and Composer, but no GitHub account or SSH k
 ```sh
 composer config repositories.ember git https://github.com/cloudproud/ember.php.git
 composer config repositories.ember.laravel git https://github.com/cloudproud/ember.laravel.git
-composer require cloudproud/ember.laravel:0.8.0
+composer require cloudproud/ember.laravel:0.10.0
 ```
 
 Composer installs the [Ember PHP SDK](https://github.com/cloudproud/ember.php) as a dependency.
@@ -88,7 +88,7 @@ A field called `value` is ordinary data, so Ember keeps it unless a rule or a se
 hide. `path.uri` hides every requested path; the route template stays.
 
 The identity key is a file with 32 to 1,024 bytes of secret text; principals, client addresses and actors then leave
-as keyed hashes only you can recompute. The [PHP SDK](https://github.com/cloudproud/ember.php#redact-values)
+as keyed hashes only you can recompute, and so do the hashes of [who may do what](#who-may-do-what). The [PHP SDK](https://github.com/cloudproud/ember.php#redact-values)
 describes the rules and the hashes in full.
 
 They apply to `EMBER_DRIVER=php`, where `ember:drain` needs them in its environment and access to the key file,
@@ -114,8 +114,10 @@ The HTTP operation uses the wire method and declared route, e.g. `POST /orders/{
 use `{name}` and other characters outside `A-Za-z0-9_./{}:*$[]-` become `_`. The requested path remains a field. Router misses with a 404 or 405 are not learned and go by the path the client asked for, so a scan shows as the paths it
 tries. A 404 from `Route::fallback()` is such a miss too. Any other matched
 route returning 404 is ordinary traffic. This follows Ember's operation standard 1.0 with full capture. Invalid templates and requests outside routing retain PHP script mapping.
-Set `EMBER_PRINCIPAL=true` to record the last authenticated identifier from Laravel's login/authentication events,
-or the user a token or custom guard already resolved; this never overrides the operator's actor strategy. No guard is resolved on behalf of Ember.
+Each request names its signed-in user: the last authenticated identifier from Laravel's login and authentication events,
+or the user a token or custom guard already resolved. This never overrides the operator's actor strategy, and no guard is
+resolved on behalf of Ember. Set `EMBER_PRINCIPAL=false` to leave it out. If you published `config/ember.php` before 0.10.0,
+it is off until you change the default of `principal` there.
 
 Each request also says what the client's software shows of itself, so Ember finds a scanner that changes its address:
 its user agent, the order of its header names where the web server tells it, and pairs of your own, such as
@@ -177,6 +179,43 @@ other directly can appear with the wrong one. A statement more than 15 minutes a
 needs an Ember runtime later than v0.8.0 in the native library or host agent. With an older one, the statements of quick
 successive jobs appear with a later job.
 
+## Who may do what
+
+Ember finds requests in which somebody reads or changes a record that is not theirs to touch. For that the SDK compares which
+records the database gave or changed in a request with who asked. You do not have to do anything: it is on when Ember is.
+
+**What the SDK reads** in each HTTP request with a signed-in user:
+
+- the user's row as it was when they were authenticated, also when the request changes it later;
+- each SQL statement with its bindings, how many rows it gave or changed, and the first 12 rows as Laravel fetches them. The
+  SDK runs no query and fetches no row of its own. At most 64 statements and 64 KiB count per request, and at most 48 of the
+  statements are reads, so that later changes still fit;
+- each answer of `Gate`, policies included: the ability, whether it was allowed, and the table of the model it was about.
+
+Statements about Laravel's own tables are skipped: sessions, cache and its locks, jobs, batches, failed jobs and migrations, as
+your configuration names them. Requests without a user, jobs and commands send none of this.
+
+**What stays on the host**: every value. The SDK passes them to the local agent, native library or, encrypted, PHP queue, where
+they are read and thrown away. The sealed event does not have them either. Values of columns with a
+[secret name](#redact-values), long texts and amounts never leave your PHP process. A secret in a binding has no column name
+there, and does go to the agent on this host.
+
+**What leaves the host**: names of tables, columns and abilities, how many records, the form of a value (such as a number, a
+word or a UUID), which columns match which columns of the user, and keyed hashes of record IDs, of single words such as `draft`,
+of the numbers -9 to 9 and of the user's own words, numbers and keys.
+
+- **Leave out a column**: `EMBER_REDACT=access.patients.diagnosis`, or `access.who.email` for a column of the user. Use the
+  table's full name, with its prefix. Of a record Ember then only sees whether there is a value, of the user nothing. With the
+  host agent, set the rule there.
+- **Switch it off**: `EMBER_ACCESS=false`. It is off too with `EMBER_PRINCIPAL=false`, or when the `config/ember.php` you
+  published has `principal` off.
+- **Not observed**: persistent connections (`PDO::ATTR_PERSISTENT`), because PHP allows no statement class on them;
+  connections with a `PDO::ATTR_STATEMENT_CLASS` of your own; `DB::unprepared()`; rows with two columns of the same name, as a
+  join with `select *` gives; and any service with `ember.so`. Statements that failed do not count.
+
+For a user object that is no Eloquent model, Ember knows the identifier only. Call `ember_set_person($row)` with the row to say
+more. This needs an Ember runtime with access support in the agent, library or `ember:drain`; an older one ignores it.
+
 ## Development
 
 Use GNU Make, Composer, Git, curl, jq, protoc, and PHP CLI and CGI of the same version with curl, mbstring, XML,
@@ -188,7 +227,7 @@ make test-all                              # Laravel 12 and, on PHP 8.3 or later
 make test PHP_SDK_DIR=/path/to/ember.php   # with an unpublished PHP SDK
 ```
 
-The database connections are tested against servers you name, and skipped without. They need PDO for PostgreSQL and MySQL:
+The database connections and access are tested against servers you name, and skipped without. They need PDO for PostgreSQL and MySQL:
 
 ```sh
 export EMBER_TEST_PGSQL=pgsql://postgres:secret@localhost:5432/postgres

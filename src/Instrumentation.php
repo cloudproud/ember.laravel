@@ -8,11 +8,14 @@ use Ember\Client;
 use Ember\Config;
 use Ember\Span;
 use Ember\Tracer;
+use Illuminate\Auth\Access\Events\GateEvaluated;
+use Illuminate\Auth\Access\Response as AccessResponse;
 use Illuminate\Auth\Events\{Authenticated, Login};
 use Illuminate\Console\Events\{CommandFinished, CommandStarting};
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\{ConnectionEstablished, QueryExecuted};
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Client\Events\{ConnectionFailed, RequestSending, ResponseReceived};
@@ -36,7 +39,8 @@ final class Instrumentation
     private bool $routing = false;
     private bool $matched = false;
     private bool $fallback = false;
-    private bool $identified = false;
+    /** @var array{class-string,int|string}|null whom the request was identified with last */
+    private ?array $user = null;
     private bool $guarded = false;
     private int $started = 0;
     private Connections $connections;
@@ -89,6 +93,14 @@ final class Instrumentation
                 }
             });
         }
+        if ($this->config->access) {
+            $on(GateEvaluated::class, function ($e): void {
+                if ($this->request !== null) {
+                    $allowed = $e->result instanceof AccessResponse ? $e->result->allowed() : (bool) $e->result;
+                    $this->client->claim((string) $e->ability, $allowed, Tables::of($e->arguments[0] ?? null));
+                }
+            });
+        }
         $on(ConnectionEstablished::class, fn($e) => $this->watch($e->connection));
         if (!$this->traces) {
             return;
@@ -134,6 +146,8 @@ final class Instrumentation
     {
         if (Client::current() === null) {
             (new Client($this->config))->start();
+        } else {
+            Client::current()->ignoreTables($this->config->frameworkTables);
         }
         $this->client = Client::current();
         if ($this->client !== null) {
@@ -182,6 +196,8 @@ final class Instrumentation
             try {
                 $this->connections->using($connection, $sql);
                 $this->trace?->querying($sql, $connection);
+                // Not only at the end: the request may change the user's own record.
+                $this->lookForUser();
             } catch (\Throwable) {
                 // The statement runs regardless.
             }
@@ -198,19 +214,40 @@ final class Instrumentation
     private function identify(object $user): void
     {
         $id = $user->getAuthIdentifier();
-        if (is_int($id) || is_string($id)) {
-            \ember_set_principal((string) $id);
-            $this->identified = true;
+        if ((!is_int($id) && !is_string($id)) || $this->user === [$user::class, $id]) {
+            // Who it was when they came in counts: the request can give its own user another role.
+            return;
+        }
+        $this->user = [$user::class, $id];
+        \ember_set_principal((string) $id);
+        // The row as the database returned it, without casts and what the request already changed.
+        $row = $user instanceof Model ? ($user->getRawOriginal() ?: $user->getAttributes()) : [];
+        $this->client->setPerson($row + [$user->getAuthIdentifierName() => $id]);
+    }
+
+    /** Token and custom guards authenticate without an event. Read only a user the service already resolved. */
+    private function lookForUser(): void
+    {
+        if (!$this->principal || $this->user !== null || $this->request === null || !Auth::hasResolvedGuards()) {
+            return;
+        }
+        $guards = (fn(): array => $this->guards)->call(Auth::getFacadeRoot());
+        $default = Auth::getDefaultDriver();
+        foreach ([$default => $guards[$default] ?? null] + $guards as $guard) {
+            if ($guard?->hasUser() && ($user = $guard->user()) !== null) {
+                $this->identify($user);
+                return;
+            }
         }
     }
 
-    private function scope(): bool
+    private function scope(bool $http): bool
     {
         if ($this->client !== null || Client::current() !== null) {
             return false;
         }
         $client = new Client($this->config);
-        $client->startScope();
+        $client->startScope($http);
         $this->client = Client::current();
         return $this->client === $client;
     }
@@ -220,7 +257,7 @@ final class Instrumentation
         if ($this->server !== null) {
             $this->close(true);
         }
-        if ($this->scope()) {
+        if ($this->scope(true)) {
             $this->request = $request;
             $this->started = Tracer::now();
             $this->server = $request->server->all();
@@ -263,16 +300,13 @@ final class Instrumentation
         if (($this->routing && !$this->matched) || ($this->fallback && $response->getStatusCode() === 404)) {
             $this->client->setRoute('');
         }
-        // Token and custom guards authenticate without an event. Read only a user the service already resolved.
-        if ($this->principal && !$this->identified && Auth::hasResolvedGuards() && Auth::guard()->hasUser()) {
-            $this->identify(Auth::guard()->user());
-        }
+        $this->lookForUser();
         $this->trace?->end($response->getStatusCode() >= 500);
     }
 
     private function beginWork(object $work, string $name, string $job, int $kind): void
     {
-        if ($this->scope()) {
+        if ($this->scope(false)) {
             $this->work = $work;
             if (!$this->guarded) {
                 $this->closeAtShutdown();
@@ -300,8 +334,8 @@ final class Instrumentation
             if ($this->server !== null || $this->work !== null) {
                 $this->client->finish();
             }
-            $this->client = $this->trace = $this->request = $this->server = $this->response = $this->work = null;
-            $this->routing = $this->matched = $this->fallback = $this->identified = false;
+            $this->client = $this->trace = $this->request = $this->server = $this->response = $this->work = $this->user = null;
+            $this->routing = $this->matched = $this->fallback = false;
         }
     }
 }

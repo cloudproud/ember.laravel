@@ -21,6 +21,9 @@ return [
     // The header in which a trusted proxy passes the JA4 digest of the client's TLS handshake.
     'ja4_header' => env('EMBER_JA4_HEADER', ''),
     'actor' => env('EMBER_ACTOR', ''),
-    'principal' => env('EMBER_PRINCIPAL', false),
+    // Who is signed in: the identifier, as the principal of the request.
+    'principal' => env('EMBER_PRINCIPAL', true),
+    // Which records the database gives and changes for whoever is signed in. Values never leave the host. Needs `principal`.
+    'access' => env('EMBER_ACCESS', true),
     'traces' => env('EMBER_TRACES', true),
 ];
