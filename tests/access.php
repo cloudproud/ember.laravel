@@ -152,7 +152,7 @@ $request = static function (callable $work) use ($app, $socket): array {
     return [access($event[23][0] ?? null), $event[11][0] ?? ''];
 };
 
-foreach (['doctors', 'letters', 'user_sessions', 'sessions', 'cache', 'cache_locks', 'jobs'] as $table) {
+foreach (['doctors', 'letters', 'roles', 'model_has_roles', 'user_sessions', 'sessions', 'cache', 'cache_locks', 'jobs'] as $table) {
     Schema::dropIfExists($table);
 }
 Schema::create('doctors', static function (Blueprint $table): void {
@@ -243,6 +243,31 @@ check($access['statements'][0]['rows'][0]['password'] === '…' && $access['stat
     && in_array('signed', $access['statements'][4]['bound'], true), "$driver: rows " . json_encode($access['statements']));
 check($access['claims'] === [], 'Claims');
 DB::table('doctors')->where('id', 1)->update(['role' => 'assistant']);
+
+// A role in a table of its own, as spatie/laravel-permission asks for it: of who has one and of who has none.
+Schema::create('roles', static function (Blueprint $table): void {
+    $table->id();
+    $table->string('name');
+});
+Schema::create('model_has_roles', static function (Blueprint $table): void {
+    $table->integer('role_id');
+    $table->string('model_type');
+    $table->integer('model_id');
+});
+DB::table('roles')->insert(['name' => 'manager']);
+DB::table('model_has_roles')->insert(['role_id' => 1, 'model_type' => 'App\\Models\\Doctor', 'model_id' => 1]);
+foreach ([1 => [['id' => '1', 'name' => 'manager', 'pivot_model_id' => '1']], 2 => []] as $id => $roles) {
+    [$access] = $request(static function () use ($id): void {
+        Auth::setUser(Doctor::find($id));
+        DB::table('roles')->join('model_has_roles', 'roles.id', '=', 'model_has_roles.role_id')->where('model_has_roles.model_id', $id)
+            ->where('model_has_roles.model_type', 'App\\Models\\Doctor')->get(['roles.*', 'model_has_roles.model_id as pivot_model_id']);
+    });
+    $asked = array_values(array_filter($access['statements'], static fn(array $s): bool => str_contains($s['text'], 'app_model_has_roles')));
+    check(count($asked) === 1 && $asked[0]['bound'] === [(string) $id, 'App\\Models\\Doctor'] && $asked[0]['count'] === count($roles)
+        && $asked[0]['rows'] === $roles, "$driver: roles of $id: " . json_encode($asked));
+}
+Schema::drop('roles');
+Schema::drop('model_has_roles');
 
 // Nobody: nothing, and nothing of the one before.
 check($request(static fn() => Letter::find(1)) === [null, ''], "$driver: somebody was left");

@@ -11,7 +11,7 @@ from the root project. You need Git and Composer, but no GitHub account or SSH k
 ```sh
 composer config repositories.ember git https://github.com/cloudproud/ember.php.git
 composer config repositories.ember.laravel git https://github.com/cloudproud/ember.laravel.git
-composer require cloudproud/ember.laravel:0.10.0
+composer require cloudproud/ember.laravel:0.11.0
 ```
 
 Composer installs the [Ember PHP SDK](https://github.com/cloudproud/ember.php) as a dependency.
@@ -182,7 +182,11 @@ successive jobs appear with a later job.
 ## Who may do what
 
 Ember finds requests in which somebody reads or changes a record that is not theirs to touch. For that the SDK compares which
-records the database gave or changed in a request with who asked. You do not have to do anything: it is on when Ember is.
+records your application looked for, got or changed in a request with who asked. You do not have to do anything: it is on when Ember is.
+
+A role, a team or a company may be in the user's own row or in tables of their own, as `spatie/laravel-permission` and a
+`belongsToMany` keep them. What your application looks up there by the user's `id`, Ember learns as something of that user, and it
+counts in their later requests too. So a page that forgot its check, and therefore never asks for the role, is compared as well.
 
 **What the SDK reads** in each HTTP request with a signed-in user:
 
@@ -200,13 +204,19 @@ they are read and thrown away. The sealed event does not have them either. Value
 [secret name](#redact-values), long texts and amounts never leave your PHP process. A secret in a binding has no column name
 there, and does go to the agent on this host.
 
-**What leaves the host**: names of tables, columns and abilities, how many records, the form of a value (such as a number, a
-word or a UUID), which columns match which columns of the user, and keyed hashes of record IDs, of single words such as `draft`,
-of the numbers -9 to 9 and of the user's own words, numbers and keys.
+**What leaves the host**: names of tables, columns and abilities, how many records, what a lookup by the user's `id` asked for that
+found nothing, the form of a value (such as a number, a word or a UUID), which columns match which columns of the user, and keyed hashes:
+
+- the same for everybody: of record IDs, of single words such as `draft` or the class of a model, of the numbers -9 to 9 and of the
+  user's own words, numbers and keys;
+- of every number above 0 and every key together with the user's `id`. By it Ember sees that this user meets the same thing again,
+  such as the company they work for. For another user that thing has another hash.
+
+You decide what is left out:
 
 - **Leave out a column**: `EMBER_REDACT=access.patients.diagnosis`, or `access.who.email` for a column of the user. Use the
-  table's full name, with its prefix. Of a record Ember then only sees whether there is a value, of the user nothing. With the
-  host agent, set the rule there.
+  table's full name, with its prefix. Of a record Ember then only sees whether there is a value, of the user nothing, and of a
+  lookup only that it asked for one. With the host agent, set the rule there.
 - **Switch it off**: `EMBER_ACCESS=false`. It is off too with `EMBER_PRINCIPAL=false`, or when the `config/ember.php` you
   published has `principal` off.
 - **Not observed**: persistent connections (`PDO::ATTR_PERSISTENT`), because PHP allows no statement class on them;
@@ -214,7 +224,9 @@ of the numbers -9 to 9 and of the user's own words, numbers and keys.
   join with `select *` gives; and any service with `ember.so`. Statements that failed do not count.
 
 For a user object that is no Eloquent model, Ember knows the identifier only. Call `ember_set_person($row)` with the row to say
-more. This needs an Ember runtime with access support in the agent, library or `ember:drain`; an older one ignores it.
+more. This needs an Ember runtime with access support in the agent, library or `ember:drain`; an older one ignores it. Roles, teams
+and companies in tables of their own need v0.11.0. With `ember:drain`, update the SDK after the platform: one with a runtime before
+v0.11.0 refuses what this version sends.
 
 ## Development
 
