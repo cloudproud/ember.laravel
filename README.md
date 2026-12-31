@@ -188,7 +188,8 @@ records the database gave or changed in a request with who asked. You do not hav
 
 - the user's row as it was when they were authenticated, also when the request changes it later;
 - each SQL statement with its bindings, how many rows it gave or changed, and the first 12 rows as Laravel fetches them. The
-  SDK runs no query and fetches no row of its own. At most 64 statements and 64 KiB count per request;
+  SDK runs no query and fetches no row of its own. At most 64 statements and 64 KiB count per request, and at most 48 of the
+  statements are reads, so that later changes still fit;
 - each answer of `Gate`, policies included: the ability, whether it was allowed, and the table of the model it was about.
 
 Statements about Laravel's own tables are skipped: sessions, cache and its locks, jobs, batches, failed jobs and migrations, as
