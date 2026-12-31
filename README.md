@@ -88,7 +88,7 @@ A field called `value` is ordinary data, so Ember keeps it unless a rule or a se
 hide. `path.uri` hides every requested path; the route template stays.
 
 The identity key is a file with 32 to 1,024 bytes of secret text; principals, client addresses and actors then leave
-as keyed hashes only you can recompute. The [PHP SDK](https://github.com/cloudproud/ember.php#redact-values)
+as keyed hashes only you can recompute, and so do the hashes of [who may do what](#who-may-do-what). The [PHP SDK](https://github.com/cloudproud/ember.php#redact-values)
 describes the rules and the hashes in full.
 
 They apply to `EMBER_DRIVER=php`, where `ember:drain` needs them in its environment and access to the key file,
@@ -201,11 +201,12 @@ they are read and thrown away. The sealed event does not have them either. Value
 there, and does go to the agent on this host.
 
 **What leaves the host**: names of tables, columns and abilities, how many records, the form of a value (such as a number, a
-word or a UUID), which columns match which columns of the user, and keyed hashes of record IDs, of short words such as `draft`
-and of the user's own columns.
+word or a UUID), which columns match which columns of the user, and keyed hashes of record IDs, of single words such as `draft`,
+of the numbers -9 to 9 and of the user's own words, numbers and keys.
 
 - **Leave out a column**: `EMBER_REDACT=access.patients.diagnosis`, or `access.who.email` for a column of the user. Use the
-  table's full name, with its prefix. Ember then only sees whether there is a value. With the host agent, set the rule there.
+  table's full name, with its prefix. Of a record Ember then only sees whether there is a value, of the user nothing. With the
+  host agent, set the rule there.
 - **Switch it off**: `EMBER_ACCESS=false`. It is off too with `EMBER_PRINCIPAL=false`, or when the `config/ember.php` you
   published has `principal` off.
 - **Not observed**: persistent connections (`PDO::ATTR_PERSISTENT`), because PHP allows no statement class on them;
